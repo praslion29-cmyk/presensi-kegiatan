@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presensi Kegiatan</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{--ink:#1d2a27;--mut:#62736f;--line:#d5ded9;--bg:#eef2ee;--acc:#0b5d4e;--acc2:#e8b93a;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+#app{max-width:980px;margin:0 auto;padding:16px}
+header{background:var(--acc);color:#fff;padding:18px 20px;border-radius:10px;border-bottom:5px solid var(--acc2);margin-bottom:14px}
+header h1{margin:0;font:800 24px/1.2 Georgia,"Times New Roman",serif;letter-spacing:.5px}
+header small{display:block;margin-top:4px;opacity:.85}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+h2{margin:0 0 10px;font:700 17px Georgia,serif}
+label{display:block;margin:0 0 10px;font-weight:600;font-size:13px}
+input{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
+input:focus,button:focus-visible{outline:3px solid var(--acc2);outline-offset:1px}
+button{font:inherit;font-weight:700;padding:10px 16px;border:0;border-radius:6px;background:var(--acc);color:#fff;cursor:pointer}
+button.alt{background:#fff;color:var(--acc);border:1px solid var(--acc)}
+button.del{background:none;color:#b3261e;padding:2px 6px;font-size:12px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.ev{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.ev:first-child{border-top:0}.ev b{display:block}.ev span{color:var(--mut);font-size:13px}
+.hint{font-size:13px;color:var(--mut);margin:8px 0}
+.ok{color:var(--acc);font-weight:700}.bad{color:#b3261e;font-weight:700}
+.cam{position:relative;background:#111;border-radius:8px;overflow:hidden;aspect-ratio:3/4;max-width:300px;margin:0 auto 10px}
+.cam video,.cam img{width:100%;height:100%;object-fit:cover}
+.cam video{transform:scaleX(-1)}
+.qrbox{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.qrbox a{word-break:break-all;font-size:13px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:middle}
+th{background:#e3ece7}
+img.ph{width:56px;height:70px;object-fit:cover;border-radius:4px;display:block}
+.po{display:none}
+.done{text-align:center;padding:30px 10px}.done h2{font-size:22px}
+@media print{
+ @page{size:A4 landscape;margin:12mm}
+ body{background:#fff}#app{padding:0;max-width:none}
+ .noprint{display:none!important}.po{display:block;margin-bottom:10px}
+ .card{border:0;padding:0}tr{page-break-inside:avoid}
+ th{background:#ddd!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ===== PENGATURAN (isi sesuai panduan) ===== */
+const CONFIG={
+  firebaseProjectId:"",   // contoh: "presensi-kegiatan-123"
+  firebaseApiKey:"",      // dari Firebase > Project settings > Web app
+  adminPin:""             // kosong = tanpa PIN, semua orang bisa membuat kegiatan
+};
+/* ========================================== */
+
+const app=document.getElementById("app");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-4);
+const fmt=t=>new Date(t).toLocaleString("id-ID",{dateStyle:"medium",timeStyle:"medium"});
+const REMOTE=!!(CONFIG.firebaseProjectId&&CONFIG.firebaseApiKey);
+const BASE=`https://firestore.googleapis.com/v1/projects/${CONFIG.firebaseProjectId}/databases/(default)/documents`;
+const K="?key="+CONFIG.firebaseApiKey;
+const enc=o=>({fields:Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==="number"?{doubleValue:v}:{stringValue:String(v)}]))});
+const dec=d=>{const o={id:d.name.split("/").pop()};for(const[k,v]of Object.entries(d.fields||{}))o[k]=v.stringValue??Number(v.doubleValue??v.integerValue);return o};
+async function req(url,opt){const r=await fetch(url,opt);if(!r.ok)throw new Error("Database tidak bisa diakses ("+r.status+"). Periksa pengaturan Firebase.");return r.json()}
+
+/* Lapisan data: Firebase Firestore (online) atau localStorage (uji coba) */
+const db={
+  async list(p){
+    if(!REMOTE)return JSON.parse(localStorage.getItem("pk:"+p)||"[]");
+    let out=[],t="";
+    do{const j=await req(`${BASE}/${p}${K}&pageSize=300`+(t?"&pageToken="+t:""));
+      out.push(...(j.documents||[]).map(dec));t=j.nextPageToken}while(t);
+    return out},
+  async get(p,id){
+    if(!REMOTE)return(await this.list(p)).find(x=>x.id===id);
+    try{return dec(await req(`${BASE}/${p}/${id}${K}`))}catch(e){return null}},
+  async add(p,o){
+    o.id=uid();
+    if(!REMOTE){const a=await this.list(p);a.push(o);localStorage.setItem("pk:"+p,JSON.stringify(a));return o}
+    const{id,...rest}=o;
+    await req(`${BASE}/${p}${K}&documentId=${id}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(enc(rest))});
+    return o},
+  async del(p,id){
+    if(!REMOTE){const a=(await this.list(p)).filter(x=>x.id!==id);localStorage.setItem("pk:"+p,JSON.stringify(a));return}
+    const r=await fetch(`${BASE}/${p}/${id}${K}`,{method:"DELETE"});if(!r.ok)throw new Error("Gagal menghapus")}
+};
+const pageURL=()=>location.href.split(/[?#]/)[0];
+const head=(t,s)=>`<header><h1>${esc(t)}</h1>${s?`<small>${esc(s)}</small>`:""}</header>`;
+const fail=e=>{app.innerHTML=head("PRESENSI KEGIATAN")+`<div class="card bad">${esc(e.message||e)}</div>`};
+
+/* ================= ADMIN ================= */
+async function admin(){
+  if(CONFIG.adminPin&&sessionStorage.pin!==CONFIG.adminPin){
+    const p=prompt("Masukkan PIN admin:");
+    if(p!==CONFIG.adminPin){app.innerHTML=head("PRESENSI KEGIATAN")+'<div class="card bad">PIN salah. Muat ulang halaman untuk mencoba lagi.</div>';return}
+    sessionStorage.pin=p}
+  home()}
+
+async function home(){
+  app.innerHTML=head("PRESENSI KEGIATAN",REMOTE?"Data tersimpan di database online":"Mode uji coba: data hanya di browser ini. Isi CONFIG Firebase agar tersimpan online.")+`
+  <section class="card"><h2>Buat kegiatan baru</h2>
+   <form onsubmit="newEv(event)"><div class="grid">
+    <label>Nama kegiatan<input name="name" required></label>
+    <label>Tanggal<input name="date" type="date" required></label>
+    <label>Tempat<input name="place" required></label></div>
+    <button>Buat kegiatan</button></form></section>
+  <section class="card"><h2>Riwayat kegiatan</h2><div id="evs">Memuat…</div></section>`;
+  try{
+    const evs=(await db.list("events")).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.created||"").localeCompare(a.created||""));
+    document.getElementById("evs").innerHTML=evs.length?evs.map(e=>`
+     <div class="ev"><div><b>${esc(e.name)}</b><span>${esc(e.date)} · ${esc(e.place)}</span></div>
+     <div class="row"><button onclick="detail('${e.id}')">Buka</button><button class="del" onclick="delEv('${e.id}')">Hapus</button></div></div>`).join("")
+     :'<p class="hint">Belum ada kegiatan. Buat kegiatan pertama di atas.</p>';
+  }catch(e){fail(e)}}
+
+async function newEv(ev){
+  ev.preventDefault();const f=new FormData(ev.target);
+  try{const e=await db.add("events",{name:f.get("name"),date:f.get("date"),place:f.get("place"),created:new Date().toISOString()});detail(e.id)}catch(e){fail(e)}}
+
+async function delEv(id){
+  if(!confirm("Hapus kegiatan beserta seluruh data presensinya?"))return;
+  try{for(const a of await db.list(`events/${id}/attendees`))await db.del(`events/${id}/attendees`,a.id);
+    await db.del("events",id);home()}catch(e){fail(e)}}
+
+async function detail(id){
+  app.innerHTML=head("PRESENSI KEGIATAN")+'<div class="card">Memuat…</div>';
+  try{
+    const e=await db.get("events",id);if(!e)throw new Error("Kegiatan tidak ditemukan");
+    const rows=(await db.list(`events/${id}/attendees`)).sort((a,b)=>a.time.localeCompare(b.time));
+    const link=pageURL()+"?e="+id;
+    app.innerHTML=head(e.name,`${e.date} · ${e.place}`)+`
+    <div class="row noprint" style="margin-bottom:14px">
+      <button class="alt" onclick="home()">← Semua kegiatan</button>
+      <button onclick="detail('${id}')">Muat ulang data</button>
+      <button onclick="window.print()">Cetak PDF</button></div>
+    <section class="card noprint"><h2>QR code presensi</h2><div class="qrbox"><div id="qr"></div>
+      <div><p class="hint">Peserta cukup scan QR ini dengan kamera HP untuk mengisi presensi.</p>
+      <a href="${link}" target="_blank">${link}</a>
+      ${location.protocol==="file:"?'<p class="bad hint">Halaman dibuka dari file lokal. Upload ke GitHub Pages dulu agar QR bisa dipakai peserta.</p>':""}</div></div></section>
+    <section class="card"><div class="po"><h2 style="font-size:20px">DAFTAR HADIR: ${esc(e.name)}</h2>
+      <div>${esc(e.date)} · ${esc(e.place)} · Dicetak ${fmt(Date.now())}</div></div>
+      <h2 class="noprint">Daftar hadir (${rows.length} peserta)</h2>
+      <div class="wrap"><table><thead><tr><th>No</th><th>Foto</th><th>Nama</th><th>No ID</th><th>Jabatan</th><th>Waktu isi</th><th>Lokasi GPS</th><th class="noprint"></th></tr></thead><tbody>
+      ${rows.map((r,i)=>`<tr><td>${i+1}</td><td><img class="ph" src="${esc(r.foto)}" alt=""></td><td>${esc(r.nama)}</td><td>${esc(r.noid)}</td><td>${esc(r.jabatan)}</td><td>${fmt(r.time)}</td>
+        <td><a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank">${(+r.lat).toFixed(6)}, ${(+r.lng).toFixed(6)}</a><br><small>akurasi ±${Math.round(r.acc)} m</small></td>
+        <td class="noprint"><button class="del" onclick="delAtt('${id}','${r.id}')">Hapus</button></td></tr>`).join("")||'<tr><td colspan="8" class="hint">Belum ada yang mengisi presensi.</td></tr>'}
+      </tbody></table></div></section>`;
+    new QRCode(document.getElementById("qr"),{text:link,width:180,height:180});
+  }catch(e){fail(e)}}
+
+async function delAtt(eid,id){
+  if(!confirm("Hapus data peserta ini?"))return;
+  try{await db.del(`events/${eid}/attendees`,id);detail(eid)}catch(e){fail(e)}}
+
+/* ================= PESERTA ================= */
+async function peserta(id){
+  let e;try{e=await db.get("events",id)}catch(x){return fail(x)}
+  if(!e)return fail("Kegiatan tidak ditemukan. Minta QR code terbaru ke panitia.");
+  app.innerHTML=head(e.name,`${e.date} · ${e.place}`)+`
+  <form class="card" id="f"><h2>Isi presensi</h2>
+   <label>Nama lengkap<input name="nama" required autocomplete="name"></label>
+   <label>No ID<input name="noid" required></label>
+   <label>Jabatan<input name="jabatan" required></label>
+   <div class="cam"><video id="v" autoplay playsinline muted></video><img id="snap" hidden alt="Hasil selfie"></div>
+   <div class="row" style="justify-content:center;margin-bottom:6px"><button type="button" id="shot">Ambil selfie</button></div>
+   <input type="file" id="fb" accept="image/*" capture="user" hidden>
+   <div class="hint" id="cs">Mengaktifkan kamera…</div>
+   <div class="hint" id="gs">Mencari lokasi GPS…</div>
+   <button id="sub" disabled style="width:100%">Kirim presensi</button></form>`;
+  let foto=null,pos=null,stream=null;
+  const v=document.getElementById("v"),snap=document.getElementById("snap"),shot=document.getElementById("shot"),sub=document.getElementById("sub");
+  const chk=()=>sub.disabled=!(foto&&pos);
+  const shrink=(src,w,h)=>{const c=document.createElement("canvas"),W=360,H=Math.round(W*h/w);c.width=W;c.height=H;c.getContext("2d").drawImage(src,0,0,W,H);return c.toDataURL("image/jpeg",.65)};
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});v.srcObject=stream;
+    document.getElementById("cs").textContent="Kamera siap. Posisikan wajah lalu ambil selfie."}
+  catch(x){document.getElementById("cs").innerHTML='<span class="bad">Kamera tidak bisa dibuka.</span> Memakai kamera bawaan HP.';v.hidden=true}
+  const fb=document.getElementById("fb");
+  fb.onchange=()=>{const fl=fb.files[0];if(!fl)return;const im=new Image();im.onload=()=>{foto=shrink(im,im.width,im.height);snap.src=foto;snap.hidden=false;chk()};im.src=URL.createObjectURL(fl)};
+  shot.onclick=()=>{
+    if(foto){foto=null;snap.hidden=true;if(!v.hidden)v.style.display="";shot.textContent="Ambil selfie";return chk()}
+    if(v.hidden||!stream)return fb.click();
+    foto=shrink(v,v.videoWidth||360,v.videoHeight||480);snap.src=foto;snap.hidden=false;v.style.display="none";shot.textContent="Ulangi selfie";chk()};
+  navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{pos=p.coords;
+    document.getElementById("gs").innerHTML=`<span class="ok">Lokasi terdeteksi</span> (akurasi ±${Math.round(p.coords.accuracy)} m)`;chk()},
+    ()=>document.getElementById("gs").innerHTML='<span class="bad">Lokasi tidak terbaca.</span> Izinkan akses lokasi di browser, lalu muat ulang halaman.',
+    {enableHighAccuracy:true,timeout:25000,maximumAge:0})
+  :document.getElementById("gs").innerHTML='<span class="bad">Browser tidak mendukung GPS.</span>';
+  document.getElementById("f").onsubmit=async ev=>{
+    ev.preventDefault();sub.disabled=true;sub.textContent="Mengirim…";const f=new FormData(ev.target);
+    try{await db.add(`events/${id}/attendees`,{nama:f.get("nama").trim(),noid:f.get("noid").trim(),jabatan:f.get("jabatan").trim(),foto,
+        lat:pos.latitude,lng:pos.longitude,acc:pos.accuracy,time:new Date().toISOString()});
+      if(stream)stream.getTracks().forEach(t=>t.stop());
+      app.innerHTML=head(e.name,`${e.date} · ${e.place}`)+`<div class="card done"><h2>Presensi tercatat</h2><p>Terima kasih, ${esc(f.get("nama"))}.<br>Waktu: ${fmt(Date.now())}</p></div>`;
+    }catch(x){sub.disabled=false;sub.textContent="Kirim presensi";alert(x.message)}};
+}
+
+/* ================= ROUTER ================= */
+const eid=new URLSearchParams(location.search).get("e");
+eid?peserta(eid):admin();
+</script>
+</body>
+</html>
