@@ -38,6 +38,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:middle}
 th{background:#e3ece7}
 img.ph{width:56px;height:70px;object-fit:cover;border-radius:4px;display:block}
+button.ed{background:none;color:var(--acc);padding:2px 6px;font-size:12px}
+dialog{border:0;border-radius:10px;padding:18px;width:min(92vw,420px)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
 .po{display:none}
 .done{text-align:center;padding:30px 10px}.done h2{font-size:22px}
 @media print{
@@ -88,6 +91,10 @@ const db={
     const{id,...rest}=o;
     await req(`${BASE}/${p}${K}&documentId=${id}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(enc(rest))});
     return o},
+  async upd(p,id,o){
+    if(!REMOTE){const a=(await this.list(p)).map(x=>x.id===id?{...x,...o}:x);localStorage.setItem("pk:"+p,JSON.stringify(a));return}
+    const m=Object.keys(o).map(k=>"&updateMask.fieldPaths="+k).join("");
+    await req(`${BASE}/${p}/${id}${K}${m}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(enc(o))})},
   async del(p,id){
     if(!REMOTE){const a=(await this.list(p)).filter(x=>x.id!==id);localStorage.setItem("pk:"+p,JSON.stringify(a));return}
     const r=await fetch(`${BASE}/${p}/${id}${K}`,{method:"DELETE"});if(!r.ok)throw new Error("Gagal menghapus")}
@@ -135,11 +142,12 @@ async function detail(id){
   try{
     const e=await db.get("events",id);if(!e)throw new Error("Kegiatan tidak ditemukan");
     const rows=(await db.list(`events/${id}/attendees`)).sort((a,b)=>a.time.localeCompare(b.time));
-    const link=pageURL()+"?e="+id;
+    const link=pageURL()+"?e="+id;CUR={e,rows};
     app.innerHTML=head(e.name,`${e.date} · ${e.place}`)+`
     <div class="row noprint" style="margin-bottom:14px">
       <button class="alt" onclick="home()">← Semua kegiatan</button>
       <button onclick="detail('${id}')">Muat ulang data</button>
+      <button class="alt" onclick="editEv('${id}')">Edit kegiatan</button>
       <button onclick="window.print()">Cetak PDF</button></div>
     <section class="card noprint"><h2>QR code presensi</h2><div class="qrbox"><div id="qr"></div>
       <div><p class="hint">Peserta cukup scan QR ini dengan kamera HP untuk mengisi presensi.</p>
@@ -151,11 +159,28 @@ async function detail(id){
       <div class="wrap"><table><thead><tr><th>No</th><th>Foto</th><th>Nama</th><th>No ID</th><th>Jabatan</th><th>Waktu isi</th><th>Lokasi GPS</th><th class="noprint"></th></tr></thead><tbody>
       ${rows.map((r,i)=>`<tr><td>${i+1}</td><td><img class="ph" src="${esc(r.foto)}" alt=""></td><td>${esc(r.nama)}</td><td>${esc(r.noid)}</td><td>${esc(r.jabatan)}</td><td>${fmt(r.time)}</td>
         <td><a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank">${(+r.lat).toFixed(6)}, ${(+r.lng).toFixed(6)}</a><br><small>akurasi ±${Math.round(r.acc)} m</small></td>
-        <td class="noprint"><button class="del" onclick="delAtt('${id}','${r.id}')">Hapus</button></td></tr>`).join("")||'<tr><td colspan="8" class="hint">Belum ada yang mengisi presensi.</td></tr>'}
+        <td class="noprint"><button class="ed" onclick="editAtt('${id}','${r.id}')">Edit</button><button class="del" onclick="delAtt('${id}','${r.id}')">Hapus</button></td></tr>`).join("")||'<tr><td colspan="8" class="hint">Belum ada yang mengisi presensi.</td></tr>'}
       </tbody></table></div></section>`;
     new QRCode(document.getElementById("qr"),{text:link,width:180,height:180});
   }catch(e){fail(e)}}
 
+let CUR={};
+function editForm(title,fields,vals,save){
+  const d=document.createElement("dialog");
+  d.innerHTML=`<form><h2>${title}</h2>${fields.map(([k,l,t])=>`<label>${l}<input name="${k}" type="${t||"text"}" value="${esc(vals[k])}" required></label>`).join("")}
+  <div class="row"><button>Simpan perubahan</button><button type="button" class="alt" id="cx">Batal</button></div></form>`;
+  document.body.appendChild(d);d.showModal();
+  d.querySelector("#cx").onclick=()=>{d.close();d.remove()};
+  d.querySelector("form").onsubmit=async ev=>{
+    ev.preventDefault();const f=new FormData(ev.target),o={};
+    fields.forEach(([k])=>o[k]=f.get(k).trim());
+    try{await save(o);d.close();d.remove()}catch(x){alert(x.message)}};
+}
+function editAtt(eid,id){
+  const r=CUR.rows.find(x=>x.id===id);
+  editForm("Edit data peserta",[["nama","Nama lengkap"],["noid","No ID"],["jabatan","Jabatan"]],r,async o=>{await db.upd(`events/${eid}/attendees`,id,o);detail(eid)})}
+function editEv(id){
+  editForm("Edit kegiatan",[["name","Nama kegiatan"],["date","Tanggal","date"],["place","Tempat"]],CUR.e,async o=>{await db.upd("events",id,o);detail(id)})}
 async function delAtt(eid,id){
   if(!confirm("Hapus data peserta ini?"))return;
   try{await db.del(`events/${eid}/attendees`,id);detail(eid)}catch(e){fail(e)}}
