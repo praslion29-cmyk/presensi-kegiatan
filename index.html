@@ -156,9 +156,9 @@ async function detail(id){
     <section class="card"><div class="po"><h2 style="font-size:20px">DAFTAR HADIR: ${esc(e.name)}</h2>
       <div>${esc(e.date)} · ${esc(e.place)} · Dicetak ${fmt(Date.now())}</div></div>
       <h2 class="noprint">Daftar hadir (${rows.length} peserta)</h2>
-      <div class="wrap"><table><thead><tr><th>No</th><th>Foto</th><th>Nama</th><th>No ID</th><th>Jabatan</th><th>Waktu isi</th><th>Lokasi GPS</th><th class="noprint"></th></tr></thead><tbody>
+      <div class="wrap"><table><thead><tr><th>No</th><th>Foto</th><th>Nama</th><th>No ID</th><th>Jabatan</th><th>Waktu isi</th><th class="noprint">Lokasi GPS</th><th class="noprint"></th></tr></thead><tbody>
       ${rows.map((r,i)=>`<tr><td>${i+1}</td><td><img class="ph" src="${esc(r.foto)}" alt=""></td><td>${esc(r.nama)}</td><td>${esc(r.noid)}</td><td>${esc(r.jabatan)}</td><td>${fmt(r.time)}</td>
-        <td><a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank">${(+r.lat).toFixed(6)}, ${(+r.lng).toFixed(6)}</a><br><small>akurasi ±${Math.round(r.acc)} m</small></td>
+        <td class="noprint"><a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank">${(+r.lat).toFixed(6)}, ${(+r.lng).toFixed(6)}</a><br><small>akurasi ±${Math.round(r.acc)} m</small></td>
         <td class="noprint"><button class="ed" onclick="editAtt('${id}','${r.id}')">Edit</button><button class="del" onclick="delAtt('${id}','${r.id}')">Hapus</button></td></tr>`).join("")||'<tr><td colspan="8" class="hint">Belum ada yang mengisi presensi.</td></tr>'}
       </tbody></table></div></section>`;
     new QRCode(document.getElementById("qr"),{text:link,width:180,height:180});
