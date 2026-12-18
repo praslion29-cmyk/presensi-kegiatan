@@ -196,7 +196,6 @@ async function peserta(id){
    <label>Jabatan<input name="jabatan" required></label>
    <div class="cam"><video id="v" autoplay playsinline muted></video><img id="snap" hidden alt="Hasil selfie"></div>
    <div class="row" style="justify-content:center;margin-bottom:6px"><button type="button" id="shot">Ambil selfie</button></div>
-   <input type="file" id="fb" accept="image/*" capture="user" hidden>
    <div class="hint" id="cs">Mengaktifkan kamera…</div>
    <div class="hint" id="gs">Mencari lokasi GPS…</div>
    <button id="sub" disabled style="width:100%">Kirim presensi</button></form>`;
@@ -206,12 +205,10 @@ async function peserta(id){
   const shrink=(src,w,h)=>{const c=document.createElement("canvas"),W=360,H=Math.round(W*h/w);c.width=W;c.height=H;c.getContext("2d").drawImage(src,0,0,W,H);return c.toDataURL("image/jpeg",.65)};
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});v.srcObject=stream;
     document.getElementById("cs").textContent="Kamera siap. Posisikan wajah lalu ambil selfie."}
-  catch(x){document.getElementById("cs").innerHTML='<span class="bad">Kamera tidak bisa dibuka.</span> Memakai kamera bawaan HP.';v.hidden=true}
-  const fb=document.getElementById("fb");
-  fb.onchange=()=>{const fl=fb.files[0];if(!fl)return;const im=new Image();im.onload=()=>{foto=shrink(im,im.width,im.height);snap.src=foto;snap.hidden=false;chk()};im.src=URL.createObjectURL(fl)};
+  catch(x){document.getElementById("cs").innerHTML='<span class="bad">Kamera tidak bisa dibuka.</span> Izinkan akses kamera di browser, lalu muat ulang halaman. Selfie harus diambil langsung.';shot.disabled=true}
   shot.onclick=()=>{
     if(foto){foto=null;snap.hidden=true;if(!v.hidden)v.style.display="";shot.textContent="Ambil selfie";return chk()}
-    if(v.hidden||!stream)return fb.click();
+    if(!stream||!v.videoWidth)return;
     foto=shrink(v,v.videoWidth||360,v.videoHeight||480);snap.src=foto;snap.hidden=false;v.style.display="none";shot.textContent="Ulangi selfie";chk()};
   navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{pos=p.coords;
     document.getElementById("gs").innerHTML=`<span class="ok">Lokasi terdeteksi</span> (akurasi ±${Math.round(p.coords.accuracy)} m)`;chk()},
